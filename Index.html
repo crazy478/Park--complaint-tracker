@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Park Maintenance Tracker</title>
+<meta name="claude:search" content="A public park and garden maintenance complaint tracker. Citizens report problems such as broken benches or lights, and follow each one from reported to resolved. Staff update the status.">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bitter:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;--bg:#eef4ef;--card:#fff;--ink:#142b20;--mute:#52685c;--line:#bdd0c3;--sign:#1f5c3f;--on:#fff;--acc:#f2c230;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1c15;--card:#182a20;--ink:#e6f1e9;--mute:#9db5a6;--line:#335041;--sign:#8fd0a9;--on:#0f1c15;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1c15;--card:#182a20;--ink:#e6f1e9;--mute:#9db5a6;--line:#335041;--sign:#8fd0a9;--on:#0f1c15;color-scheme:dark}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",sans-serif}
+main{max-width:980px;margin:auto;padding:16px}
+header{background:var(--sign);color:var(--on);border-radius:14px;border-bottom:8px solid var(--acc);padding:20px}
+h1,h2,h3{font-family:Bitter,serif;margin:0 0 6px;line-height:1.2}
+header p{margin:0}
+.grid{display:grid;gap:24px;margin-top:20px}
+@media(min-width:760px){.grid{grid-template-columns:320px 1fr;align-items:start}}
+label{display:block;font-weight:700;margin-top:10px}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;width:100%}
+button{cursor:pointer;background:var(--sign);color:var(--on);font-weight:700;margin-top:14px}
+:focus-visible{outline:3px solid var(--acc)}
+.tools{display:flex;gap:8px;flex-wrap:wrap}.tools>*{flex:1;min-width:130px}
+article{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px;overflow-wrap:anywhere}
+article p{margin:4px 0}small{color:var(--mute)}
+.track{display:flex;gap:4px;margin:10px 0 0;padding:0;list-style:none;font-size:13px}
+.track li{flex:1;border-top:6px solid var(--line);color:var(--mute);padding-top:3px}
+.track li.done{border-color:var(--acc);color:var(--ink);font-weight:700}
+</style></head><body><main>
+<header><h1>Park Maintenance Tracker</h1><p>Report a problem in a public park or garden, then watch it get fixed.</p><p id="counts"></p></header>
+<p id="msg" role="status">Connecting…</p>
+<div class="grid">
+<form id="f"><h2>Report an issue</h2>
+<label for="park">Park or garden</label><input id="park" required maxlength="80">
+<label for="spot">Where in the park</label><input id="spot" maxlength="80" placeholder="Near the east gate">
+<label for="cat">Type of issue</label><select id="cat"><option>Broken bench or equipment</option><option>Lighting</option><option>Litter and waste</option><option>Water or irrigation</option><option>Trees and plants</option><option>Paths and fencing</option><option>Toilets</option><option>Other</option></select>
+<label for="pri">Urgency</label><select id="pri"><option>Normal</option><option>Low</option><option>Urgent (safety risk)</option></select>
+<label for="desc">What is wrong?</label><textarea id="desc" rows="4" required maxlength="500"></textarea>
+<button id="send" disabled>Send report</button></form>
+<section><h2>Reports</h2>
+<div class="tools"><input id="q" placeholder="Search park or ID" aria-label="Search"><select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Reported</option><option>In progress</option><option>Resolved</option></select></div>
+<label><input type="checkbox" id="staff" style="width:auto"> Staff view (update status)</label>
+<div id="list"></div></section></div></main>
+<script>
+const $=i=>document.getElementById(i),STEPS=["Reported","In progress","Resolved"];
+let db=null,items={},stat={};
+function el(t,text,p){const e=document.createElement(t);if(text)e.textContent=text;if(p)p.appendChild(e);return e}
+function local(){try{const d=JSON.parse(localStorage.getItem("parkdata"))||{};items=d.items||{};stat=d.stat||{}}catch(e){}}
+function keep(){try{localStorage.setItem("parkdata",JSON.stringify({items,stat}))}catch(e){}}
+async function save(col,id,data){
+ if(db)await db.doc(col+"/"+id).set(data);
+ else{(col==="status"?stat:items)[id]=data;keep();render()}
+}
+function render(){
+ const all=Object.entries(items).map(([id,c])=>({id,...c,st:STEPS.includes(stat[id]?.status)?stat[id].status:"Reported",note:stat[id]?.note||"",hist:stat[id]?.history||[]})).sort((a,b)=>b.at-a.at);
+ $("counts").textContent=STEPS.map(s=>all.filter(c=>c.st===s).length+" "+s.toLowerCase()).join(", ");
+ const q=$("q").value.toLowerCase(),f=$("fs").value,list=$("list");list.textContent="";
+ const shown=all.filter(c=>(!f||c.st===f)&&(c.id+" "+c.park).toLowerCase().includes(q));
+ if(!shown.length)el("p",all.length?"No reports match. Change the search or filter.":"No reports yet. Send the first one with the form.",list);
+ for(const c of shown){
+  const a=el("article","",list);el("h3",c.cat+" at "+c.park,a);
+  el("small",c.id+", "+c.pri+", "+new Date(c.at).toLocaleDateString()+(c.spot?", "+c.spot:""),a);
+  el("p",c.desc,a);if(c.note)el("p","Staff note: "+c.note,a);
+  const ol=el("ol","",a);ol.className="track";
+  STEPS.forEach((s,i)=>{const li=el("li",s,ol);if(i<=STEPS.indexOf(c.st))li.className="done"});
+  const d=el("details","",a);el("summary","History",d);
+  const when=t=>new Date(t).toLocaleString();
+  el("p",when(c.at)+": Reported",d);
+  c.hist.forEach(h=>el("p",when(h.at)+": "+h.status+(h.note?". "+h.note:""),d));
+  if($("staff").checked){
+   const s=el("select","",a);s.setAttribute("aria-label","Status");STEPS.forEach(x=>el("option",x,s));s.value=c.st;
+   const n=el("input","",a);n.placeholder="Note for the reporter";n.value=c.note;n.maxLength=200;
+   el("button","Save update",a).onclick=async()=>{
+    try{await save("status",c.id,{status:s.value,note:n.value,history:[...c.hist,{status:s.value,note:n.value,at:Date.now()}]});$("msg").textContent="Update saved for "+c.id+"."}
+    catch(e){$("msg").textContent="Update not saved. Only staff with edit access can change status."}
+   };
+  }
+ }
+}
+$("q").oninput=$("fs").onchange=$("staff").onchange=render;
+$("f").onsubmit=async e=>{
+ e.preventDefault();
+ const id="PK-"+Date.now().toString(36).toUpperCase().slice(-6);
+ const data={park:$("park").value.trim(),spot:$("spot").value.trim(),cat:$("cat").value,pri:$("pri").value,desc:$("desc").value.trim(),at:Date.now()};
+ $("send").disabled=true;
+ try{await save("complaints",id,data);$("f").reset();$("msg").textContent="Report sent. Your tracking ID is "+id+"."}
+ catch(err){$("msg").textContent="Report not sent. Sign in with access to this page, then try again."}
+ $("send").disabled=false;
+};
+function offline(){local();$("msg").textContent="Shared storage is unavailable, so reports stay on this device only.";$("send").disabled=false;render()}
+(async()=>{
+ try{db=window.claude?await window.claude.use("db"):null}catch(e){}
+ if(!db)return offline();
+ const fail=()=>$("msg").textContent="Reports could not be loaded. Check your connection.";
+ db.collection("complaints").onSnapshot(s=>{items={};s.docs.forEach(d=>items[d.id]=d.data());$("msg").textContent="";$("send").disabled=false;render()},fail);
+ db.collection("status").onSnapshot(s=>{stat={};s.docs.forEach(d=>stat[d.id]=d.data());render()},fail);
+})();
+</script></body></html>
